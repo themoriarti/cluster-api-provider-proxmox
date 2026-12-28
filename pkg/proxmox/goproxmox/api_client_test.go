@@ -499,8 +499,10 @@ func TestProxmoxAPIClient_DeleteVM(t *testing.T) {
 		vmID  int64
 		fails bool
 		err   string
+		inUse string
 	}{
 		{name: "delete", node: "test", vmID: 101, fails: false, err: ""},
+		{name: "delete on pve-manager 9.2.31+", node: "test", vmID: 101, inUse: "guest ID %d is already in use"},
 		{name: "node not found", node: "enoent", vmID: 101, fails: true,
 			err: "cannot find node with name enoent: 500 Internal Server Error"},
 		{name: "delete fails", node: "test", vmID: 102, fails: true,
@@ -513,8 +515,12 @@ func TestProxmoxAPIClient_DeleteVM(t *testing.T) {
 			// "UPID:$node:$pid:$pstart:$startime:$dtype:$id:$user"
 			upid := "UPID:test:000D6BDA:041E0A54:654A5A1D:qmdestroy:101:root@pam:"
 
+			inUse := test.inUse
+			if inUse == "" {
+				inUse = "VM %d already exists"
+			}
 			httpmock.RegisterResponder(http.MethodGet, `=~/cluster/nextid`,
-				newJSONResponder(400, fmt.Sprintf("VM %d already exists", test.vmID)))
+				newJSONResponder(400, fmt.Sprintf(inUse, test.vmID)))
 			httpmock.RegisterResponder(http.MethodGet, `=~/nodes/test/status`,
 				newJSONResponder(200, proxmox.Node{Name: "test"}))
 			httpmock.RegisterResponder(http.MethodGet, `=~/nodes/enoent/status`,

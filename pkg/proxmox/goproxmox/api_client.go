@@ -200,12 +200,7 @@ func (c *APIClient) DeleteVM(ctx context.Context, nodeName string, vmID int64) (
 		return nil, fmt.Errorf("cannot find node with name %s: %w", nodeName, err)
 	}
 
-	cluster, err := c.Cluster(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("cannot get cluster")
-	}
-
-	if vmidFree, err := cluster.CheckID(ctx, int(vmID)); vmidFree {
+	if vmidFree, err := c.CheckID(ctx, vmID); vmidFree {
 		return nil, ErrVMIDFree
 	} else if err != nil {
 		return nil, err
@@ -237,7 +232,12 @@ func (c *APIClient) CheckID(ctx context.Context, vmid int64) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("cannot get cluster")
 	}
-	return cluster.CheckID(ctx, int(vmid))
+	free, err := cluster.CheckID(ctx, int(vmid))
+	// go-proxmox v0.4.0 only knows the "VM <id> already exists" wording, which pve-manager 9.2.31 replaced.
+	if err != nil && strings.Contains(err.Error(), fmt.Sprintf("guest ID %d is already in use", vmid)) {
+		return false, nil
+	}
+	return free, err
 }
 
 // GetTask returns a task associated with upID.
