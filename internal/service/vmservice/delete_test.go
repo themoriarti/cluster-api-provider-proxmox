@@ -193,3 +193,43 @@ func TestDeleteVM_NoVMIDReleasesMachine(t *testing.T) {
 	require.NoError(t, DeleteVM(context.TODO(), machineScope))
 	require.Empty(t, machineScope.ProxmoxMachine.Finalizers)
 }
+
+// The BIOS UUID outranks the name. Without a UUID on both sides, the name decides.
+func TestDeleteVM_OwnershipByBIOSUUID(t *testing.T) {
+	const own, other = "56603c36-46b9-4608-90ae-c731c15eae64", "0d6ab1b4-7a0c-4d3e-9a5c-2f1f6f3a9b11"
+
+	for name, tc := range map[string]struct {
+		providerID, smbios, vmName string
+		destroyed                  bool
+	}{
+		"same uuid":                       {"proxmox://" + own, "uuid=" + own, "test", true},
+		"same uuid, renamed vm":           {"proxmox://" + own, "uuid=" + own, "renamed", true},
+		"another uuid, same name":         {"proxmox://" + own, "uuid=" + other, "test", false},
+		"another uuid, clone in progress": {"proxmox://" + own, "uuid=" + other, "VM 123", false},
+		"no provider id, same name":       {"", "uuid=" + other, "test", true},
+		"empty provider uuid, same name":  {"proxmox://", "uuid=" + other, "test", true},
+		"vm without uuid, another name":   {"proxmox://" + own, "", "someone-else", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			machineScope, proxmoxClient, _ := setupReconcilerTest(t)
+			vm := newRunningVM()
+			vm.Name = tc.vmName
+			vm.VirtualMachineConfig.SMBios1 = tc.smbios
+			machineScope.ProxmoxMachine.Spec.VirtualMachineID = new(int64(vm.VMID))
+			machineScope.ProxmoxMachine.Spec.ProviderID = tc.providerID
+
+			proxmoxClient.EXPECT().CheckID(context.TODO(), int64(123)).Return(false, nil).Once()
+			proxmoxClient.EXPECT().FindVMResource(context.TODO(), uint64(123)).
+				Return(&proxmox.ClusterResource{VMID: 123, Type: "qemu", Node: "node1"}, nil).Once()
+			proxmoxClient.EXPECT().GetVM(context.TODO(), "node1", int64(123)).Return(vm, nil).Once()
+			if tc.destroyed {
+				proxmoxClient.EXPECT().DeleteVM(context.TODO(), "node1", int64(123)).Return(nil, nil).Once()
+			}
+
+			require.NoError(t, DeleteVM(context.TODO(), machineScope))
+			if !tc.destroyed {
+				require.Empty(t, machineScope.ProxmoxMachine.Finalizers)
+			}
+		})
+	}
+}

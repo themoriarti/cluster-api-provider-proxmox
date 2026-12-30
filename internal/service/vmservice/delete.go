@@ -102,6 +102,16 @@ func locateOwnedVM(ctx context.Context, machineScope *scope.MachineScope, vmID i
 		return "", err
 	}
 
+	// The BIOS UUID is unique per clone, so it decides whenever both sides have one.
+	providerUUID := strings.TrimPrefix(machineScope.ProxmoxMachine.Spec.ProviderID, "proxmox://")
+	if vmUUID := extractUUID(vm.VirtualMachineConfig.SMBios1); providerUUID != "" && vmUUID != "" {
+		if strings.EqualFold(providerUUID, vmUUID) {
+			return res.Node, nil
+		}
+		machineScope.Info("VMID belongs to a VM with another BIOS UUID, skipping destroy", "vmID", vmID, "vmName", vm.Name, "vmUUID", vmUUID, "providerID", machineScope.ProxmoxMachine.Spec.ProviderID)
+		return "", errVMNotOwned
+	}
+
 	switch vm.Name {
 	case machineScope.ProxmoxMachine.GetName():
 		return res.Node, nil
